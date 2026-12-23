@@ -15,6 +15,23 @@ function cleanHeaderValue(value) {
 }
 
 /**
+ * Converts provider errors into safe, actionable messages. In particular,
+ * Google's invalid_grant response means the stored refresh token can no
+ * longer be used with the configured OAuth client and must be regenerated.
+ */
+function formatTransportError(error, provider) {
+  const rawMessage = error && error.message ? error.message : String(error || 'Unknown error');
+  const oauthError = error && (error.code === 'invalid_grant' || error.response?.data?.error === 'invalid_grant')
+    || /invalid_grant/i.test(rawMessage);
+
+  if (provider === 'gmail-api' && oauthError) {
+    return 'Gmail OAuth refresh token is invalid or revoked. Generate a new token with scripts/generate-gmail-token.js and update GOOGLE_REFRESH_TOKEN.';
+  }
+
+  return rawMessage;
+}
+
+/**
  * Safely masks email address for production logging (e.g. yashascr251@gmail.com -> y***1@gmail.com)
  */
 function maskEmail(email) {
@@ -303,8 +320,9 @@ async function deliverEmail({ fromEmail, toEmail, subject, text, html, contextLa
       console.error(`[NOTIFICATION] ${attempt.name} send failed | ${contextLabel} | Error: ${outcome.error}`);
     } catch (err) {
       anyConfigured = true;
-      lastFailure = { success: false, provider: attempt.name, error: err.message };
-      console.error(`[NOTIFICATION] ${attempt.name} send failed | ${contextLabel} | Error: ${err.message}`);
+      const errorMessage = formatTransportError(err, attempt.name);
+      lastFailure = { success: false, provider: attempt.name, error: errorMessage };
+      console.error(`[NOTIFICATION] ${attempt.name} send failed | ${contextLabel} | Error: ${errorMessage}`);
     }
   }
 
@@ -515,6 +533,7 @@ module.exports = {
   getGmailClient,
   getSmtpConfig,
   createMimeMessage,
+  formatTransportError,
   sendNotification,
   sendDeallocationNotification,
   sendBudgetAlertNotification,

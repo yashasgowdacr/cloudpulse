@@ -49,6 +49,7 @@ const AzureConnections = () => {
   const [formLoading, setFormLoading] = useState(false);
   const [formError, setFormError] = useState('');
   const [showSecret, setShowSecret] = useState(false);
+  const [oauthLoading, setOauthLoading] = useState(false);
 
   // Azure Form Fields
   const [connectionName, setConnectionName] = useState('');
@@ -113,7 +114,27 @@ const AzureConnections = () => {
   useEffect(() => {
     fetchConnections();
     fetchCloudConnections();
+    const params = new URLSearchParams(window.location.search);
+    const oauthResult = params.get('azureOAuth');
+    if (oauthResult === 'success') setSuccessMsg('Azure account connected successfully.');
+    if (oauthResult === 'error') setError(params.get('message') || 'Azure sign-in failed.');
+    if (oauthResult) {
+      window.history.replaceState({}, document.title, window.location.pathname);
+      fetchConnections();
+    }
   }, [fetchConnections, fetchCloudConnections]);
+
+  const handleAzureOAuth = async () => {
+    setError('');
+    setOauthLoading(true);
+    try {
+      const authorizationUrl = await azureConnectionService.getAzureOAuthUrl();
+      window.location.assign(authorizationUrl);
+    } catch (err) {
+      setError(err.response?.data?.error || 'Azure sign-in is not configured yet.');
+      setOauthLoading(false);
+    }
+  };
 
   // Form Reset Helpers
   const resetAzureForm = () => {
@@ -333,10 +354,16 @@ const AzureConnections = () => {
           </button>
 
           {activeProviderTab === 'AZURE' ? (
-            <button className="btn btn-primary" onClick={() => { resetAzureForm(); setIsAddOpen(true); }}>
-              <Plus size={18} />
-              <span>Add Azure Connection</span>
-            </button>
+            <div style={{ display: 'flex', gap: '0.5rem' }}>
+              <button className="btn btn-primary" onClick={handleAzureOAuth} disabled={oauthLoading}>
+                <ShieldCheck size={18} />
+                <span>{oauthLoading ? 'Opening Microsoft...' : 'Sign in with Azure'}</span>
+              </button>
+              <button className="btn btn-secondary" onClick={() => { resetAzureForm(); setIsAddOpen(true); }} title="Use a Service Principal instead">
+                <Plus size={18} />
+                <span>Manual</span>
+              </button>
+            </div>
           ) : (
             <button className="btn btn-primary" onClick={() => { resetCloudForm(); setIsAddCloudOpen(true); }}>
               <Plus size={18} />
@@ -524,9 +551,9 @@ const AzureConnections = () => {
                 <p style={{ color: 'var(--text-secondary)', maxWidth: '460px', margin: '0 auto 1.5rem', fontSize: '0.875rem' }}>
                   CloudPulse uses your Azure Service Principal to monitor virtual machine resources and calculate real optimization opportunities.
                 </p>
-                <button className="btn btn-primary" onClick={() => { resetAzureForm(); setIsAddOpen(true); }}>
-                  <Plus size={18} />
-                  <span>Add Azure Connection</span>
+                <button className="btn btn-primary" onClick={handleAzureOAuth} disabled={oauthLoading}>
+                  <ShieldCheck size={18} />
+                  <span>{oauthLoading ? 'Opening Microsoft...' : 'Sign in with Azure'}</span>
                 </button>
               </div>
             ) : (
@@ -692,6 +719,15 @@ const AzureConnections = () => {
             <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginBottom: '1.25rem' }}>
               Enter your Azure Service Principal credentials. Credentials will be validated against Azure APIs before saving.
             </p>
+
+            <button type="button" className="btn btn-primary" onClick={handleAzureOAuth} disabled={formLoading || oauthLoading} style={{ width: '100%', marginBottom: '1.25rem' }}>
+              <ShieldCheck size={18} />
+              <span>{oauthLoading ? 'Opening Microsoft...' : 'Sign in with Microsoft instead'}</span>
+            </button>
+
+            <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '1.25rem', marginBottom: '1.25rem', color: 'var(--text-muted)', fontSize: '0.8rem' }}>
+              Or continue with a Service Principal for unattended automation.
+            </div>
 
             {formError && (
               <div style={{ backgroundColor: 'var(--status-error-bg)', border: '1px solid rgba(239, 68, 68, 0.4)', borderRadius: 'var(--radius-sm)', padding: '0.75rem 1rem', marginBottom: '1.25rem', display: 'flex', alignItems: 'center', gap: '0.625rem', color: 'var(--status-error)', fontSize: '0.875rem' }}>

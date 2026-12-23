@@ -6,6 +6,7 @@ const cookieParser = require('cookie-parser');
 require('dotenv').config();
 const authRouter = require('./routes/auth');
 const azureConnectionsRouter = require('./routes/azureConnections');
+const azureOAuthRouter = require('./routes/azureOAuth');
 const optimizationPoliciesRouter = require('./routes/optimizationPolicies');
 const healthRouter = require('./routes/health');
 const azureRouter = require('./routes/azure');
@@ -93,6 +94,7 @@ app.use('/api/auth', authRateLimiter, authRouter);
 // Must run before feature routers; only tokens issued by the demo credential
 // can enter these synthetic, read-only responses.
 app.use('/', demoRouter);
+app.use('/api/azure-connections/oauth', azureOAuthRouter);
 app.use('/api/azure-connections', azureConnectionsRouter);
 app.use('/api/optimization-policy', optimizationPoliciesRouter);
 

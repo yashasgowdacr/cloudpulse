@@ -20,5 +20,10 @@ export const azureConnectionService = {
   async disconnectAzureConnection(id) {
     const response = await api.delete(`/api/azure-connections/${id}`);
     return response.data;
+  },
+
+  async getAzureOAuthUrl() {
+    const response = await api.get('/api/azure-connections/oauth/start');
+    return response.data.authorizationUrl;
   }
 };

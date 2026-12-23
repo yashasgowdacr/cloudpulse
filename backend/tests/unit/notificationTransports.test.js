@@ -28,7 +28,7 @@ jest.mock('../../src/db', () => ({
   query: jest.fn()
 }));
 
-const { sendNotification, getSmtpConfig } = require('../../src/services/notificationService');
+const { sendNotification, getSmtpConfig, formatTransportError } = require('../../src/services/notificationService');
 
 const ENV_KEYS = [
   'RESEND_API_KEY',
@@ -250,5 +250,15 @@ describe('Notification Multi-Transport & Fallback Unit Tests', () => {
     expect(res).toEqual({ success: true, provider: 'smtp', messageId: '<fallback-smtp-id>' });
     expect(global.fetch).toHaveBeenCalledTimes(1);
     expect(mockSendMail).toHaveBeenCalledTimes(1);
+  });
+
+  it('turns Gmail invalid_grant into a safe remediation message', () => {
+    expect(formatTransportError({ code: 'invalid_grant', message: 'invalid_grant' }, 'gmail-api'))
+      .toBe('Gmail OAuth refresh token is invalid or revoked. Generate a new token with scripts/generate-gmail-token.js and update GOOGLE_REFRESH_TOKEN.');
+  });
+
+  it('does not rewrite unrelated Gmail errors', () => {
+    expect(formatTransportError(new Error('Gmail quota exceeded'), 'gmail-api'))
+      .toBe('Gmail quota exceeded');
   });
 });

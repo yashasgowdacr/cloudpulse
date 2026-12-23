@@ -1,6 +1,7 @@
 const { DefaultAzureCredential, ClientSecretCredential } = require('@azure/identity');
 const db = require('../db');
 const { decryptSecret } = require('../utils/crypto');
+const { AzureOAuthCredential } = require('./azureOAuthCredential');
 
 /**
  * Validate standard GUID / UUID format (8-4-4-4-12 hex)
@@ -44,6 +45,13 @@ function constructClientSecretCredential(row) {
     clientId: row.client_id,
     isFallback: false
   };
+}
+
+function constructCredential(row) {
+  if (row.auth_type === 'AZURE_OAUTH') {
+    return { credential: new AzureOAuthCredential(row, db), subscriptionId: row.subscription_id, connectionId: row.id, tenantId: row.tenant_id, clientId: row.client_id, isFallback: false };
+  }
+  return constructClientSecretCredential(row);
 }
 
 /**
@@ -94,7 +102,7 @@ async function getAzureCredentialForUser(userId, connectionId = null) {
     const trimmedConnId = connectionId.trim();
 
     const result = await db.query(
-      `SELECT id, tenant_id, client_id, subscription_id, encrypted_client_secret, iv, auth_tag, status
+      `SELECT id, tenant_id, client_id, subscription_id, encrypted_client_secret, iv, auth_tag, auth_type, status
        FROM azure_connections
        WHERE id = $1 AND user_id = $2`,
       [trimmedConnId, trimmedUserId]
@@ -110,12 +118,12 @@ async function getAzureCredentialForUser(userId, connectionId = null) {
       throw new Error(`Specified Azure connection is not active (status: ${row.status})`);
     }
 
-    return constructClientSecretCredential(row);
+    return constructCredential(row);
   }
 
   // 2. If no connectionId supplied, query all ACTIVE connections for user
   const result = await db.query(
-    `SELECT id, tenant_id, client_id, subscription_id, encrypted_client_secret, iv, auth_tag, status
+    `SELECT id, tenant_id, client_id, subscription_id, encrypted_client_secret, iv, auth_tag, auth_type, status
      FROM azure_connections
      WHERE user_id = $1 AND status = 'ACTIVE'
      ORDER BY created_at DESC`,
@@ -129,7 +137,7 @@ async function getAzureCredentialForUser(userId, connectionId = null) {
 
   // Case B: Exactly 1 ACTIVE connection -> Decrypt & construct ClientSecretCredential
   if (result.rows.length === 1) {
-    return constructClientSecretCredential(result.rows[0]);
+    return constructCredential(result.rows[0]);
   }
 
   // Case C: 0 ACTIVE connections (or all DISCONNECTED/DISABLED/INVALID_CREDENTIALS) -> Development Fallback
