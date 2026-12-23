@@ -18,6 +18,7 @@ import {
 
 const Settings = () => {
   const { user, login } = useAuth();
+  const isDemoAccount = Boolean(user?.isDemo || user?.id === '00000000-0000-4000-8000-000000000001');
   const [activeTab, setActiveTab] = useState('account');
 
   // Account / Password state
@@ -375,7 +376,9 @@ const Settings = () => {
           </div>
 
           <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', marginBottom: '1.25rem' }}>
-            CloudPulse delivers alerts via Google OAuth2 directly to your registered account email ({user?.email}).
+            {isDemoAccount
+              ? 'Demo account alerts for VM ON, VM OFF, and Deallocate events are sent via Google OAuth2 directly to utkarshv12.01@gmail.com.'
+              : `CloudPulse delivers alerts via Google OAuth2 directly to your registered account email (${user?.email}).`}
           </p>
 
           {notifError && (

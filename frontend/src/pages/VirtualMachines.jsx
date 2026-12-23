@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useAuth } from '../context/AuthContext';
 import { azureConnectionService } from '../services/azureConnectionService';
 import { vmService } from '../services/vmService';
 import { dashboardService } from '../services/dashboardService';
@@ -37,6 +38,9 @@ const safeText = (val, fallback = '') => {
 };
 
 const VirtualMachines = () => {
+  const { user } = useAuth();
+  const isDemoAccount = Boolean(user?.isDemo || user?.id === '00000000-0000-4000-8000-000000000001');
+
   // Connection states
   const [connections, setConnections] = useState([]);
   const [selectedConnectionId, setSelectedConnectionId] = useState('');
@@ -64,6 +68,7 @@ const VirtualMachines = () => {
   const [bulkProcessing, setBulkProcessing] = useState(false);
   const [bulkResults, setBulkResults] = useState(null);
   const [showBulkDeallocateModal, setShowBulkDeallocateModal] = useState(false);
+  const [showBulkStopModal, setShowBulkStopModal] = useState(false);
   const [showBulkStartModal, setShowBulkStartModal] = useState(false);
 
   const toggleSelectVm = (key) => {
@@ -116,6 +121,22 @@ const VirtualMachines = () => {
       await fetchVirtualMachines();
     } catch (err) {
       console.error('Bulk start failed:', err);
+    } finally {
+      setBulkProcessing(false);
+    }
+  };
+
+  const executeBulkStop = async () => {
+    setBulkProcessing(true);
+    try {
+      const selectedList = getSelectedVmObjects();
+      const res = await vmService.bulkStop(selectedConnectionId, selectedList);
+      setBulkResults(res);
+      setShowBulkStopModal(false);
+      setSelectedVmKeys([]);
+      await fetchVirtualMachines();
+    } catch (err) {
+      console.error('Bulk power off failed:', err);
     } finally {
       setBulkProcessing(false);
     }
@@ -196,9 +217,11 @@ const VirtualMachines = () => {
   }, [selectedConnectionId, fetchVirtualMachines, connections.length]);
 
   // 4. Fetch Details for Selected VM (Independent API calls)
-  const loadVmDetails = async (vm) => {
+  const loadVmDetails = async (vm, preserveMessage = false) => {
     setSelectedVm(vm);
-    setDeallocateMsg(null);
+    if (!preserveMessage) {
+      setDeallocateMsg(null);
+    }
 
     const rg = vm.resourceGroup;
     const name = vm.name;
@@ -235,7 +258,8 @@ const VirtualMachines = () => {
         setDeallocateMsg({ type: 'warning', text: res.reason || `Deallocation blocked or skipped.` });
       }
       await fetchVirtualMachines();
-      loadVmDetails(vm);
+      const updatedVm = res.executed ? { ...vm, status: res.status || 'deallocated', powerState: res.status || 'deallocated' } : vm;
+      loadVmDetails(updatedVm, true);
     } catch (err) {
       const msg = err.response?.data?.message || err.response?.data?.error || err.message || 'Deallocation failed.';
       setDeallocateMsg({ type: 'error', text: msg });
@@ -245,15 +269,21 @@ const VirtualMachines = () => {
   };
 
   const [starting, setStarting] = useState(false);
+  const [stopping, setStopping] = useState(false);
 
   const handleExecuteStart = async (vm) => {
     setStarting(true);
     setDeallocateMsg(null);
     try {
       const res = await vmService.startVm(vm.resourceGroup, vm.name, selectedConnectionId);
-      setDeallocateMsg({ type: 'success', text: res.message || `Successfully started VM '${vm.name}' on Azure.` });
+      if (res.executed === false) {
+        setDeallocateMsg({ type: 'warning', text: res.reason || res.message || `Start skipped for VM '${vm.name}'.` });
+      } else {
+        setDeallocateMsg({ type: 'success', text: res.reason || res.message || `Successfully started VM '${vm.name}' on Azure.` });
+      }
       await fetchVirtualMachines();
-      loadVmDetails({ ...vm, status: 'running' });
+      const updatedVm = res.executed === false ? vm : { ...vm, status: 'running', powerState: 'running' };
+      loadVmDetails(updatedVm, true);
     } catch (err) {
       const msg = err.response?.data?.message || err.response?.data?.error || err.message || 'Failed to start VM.';
       setDeallocateMsg({ type: 'error', text: msg });
@@ -262,13 +292,37 @@ const VirtualMachines = () => {
     }
   };
 
+  const handleExecuteStop = async (vm) => {
+    setStopping(true);
+    setDeallocateMsg(null);
+    try {
+      const res = await vmService.stopVm(vm.resourceGroup, vm.name, selectedConnectionId);
+      if (res.executed) {
+        setDeallocateMsg({ type: 'success', text: res.reason || res.message || `Successfully powered off VM '${vm.name}'.` });
+      } else {
+        setDeallocateMsg({ type: 'warning', text: res.reason || `Power off blocked or skipped.` });
+      }
+      await fetchVirtualMachines();
+      const updatedVm = res.executed ? { ...vm, status: res.status || 'stopped', powerState: res.status || 'stopped' } : vm;
+      loadVmDetails(updatedVm, true);
+    } catch (err) {
+      const msg = err.response?.data?.message || err.response?.data?.error || err.message || 'Failed to power off VM.';
+      setDeallocateMsg({ type: 'error', text: msg });
+    } finally {
+      setStopping(false);
+    }
+  };
+
   const renderStatusBadge = (status) => {
     const st = (status || '').toLowerCase();
     if (st.includes('running')) {
       return <span className="badge badge-success">Running</span>;
     }
-    if (st.includes('stopped') || st.includes('deallocated')) {
-      return <span className="badge badge-warning">Deallocated / Stopped</span>;
+    if (st.includes('deallocated')) {
+      return <span className="badge badge-warning">Deallocated</span>;
+    }
+    if (st.includes('stopped')) {
+      return <span className="badge badge-warning">Stopped (Off)</span>;
     }
     return <span className="badge badge-info">{status || 'Unknown'}</span>;
   };
@@ -475,6 +529,16 @@ const VirtualMachines = () => {
                       <Play size={14} />
                       <span>Bulk Start</span>
                     </button>
+                    {isDemoAccount && (
+                      <button
+                        className="btn btn-secondary"
+                        onClick={() => setShowBulkStopModal(true)}
+                        style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '0.3rem', borderColor: 'var(--status-warning)', color: 'var(--status-warning)' }}
+                      >
+                        <Pause size={14} />
+                        <span>Bulk Power Off</span>
+                      </button>
+                    )}
                     <button
                       className="btn btn-secondary"
                       onClick={() => setShowBulkDeallocateModal(true)}
@@ -755,7 +819,7 @@ const VirtualMachines = () => {
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                     <Play size={18} style={{ color: 'var(--accent-primary)' }} />
                     <span style={{ fontSize: '0.875rem', fontWeight: '700', color: 'var(--text-primary)' }}>
-                      VM Power Control (Deallocated)
+                      {(selectedVm?.status || '').toLowerCase().includes('stopped') ? 'VM Power Control (Stopped / Off)' : 'VM Power Control (Deallocated)'}
                     </span>
                   </div>
                   <span className="badge badge-info">READY TO START</span>
@@ -764,6 +828,12 @@ const VirtualMachines = () => {
                 <div style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>
                   Virtual machine <strong>'{selectedVm.name}'</strong> is currently powered off. Click below to power it back ON on Azure.
                 </div>
+
+                {isDemoAccount && (
+                  <div style={{ fontSize: '0.75rem', color: 'var(--accent-primary)', marginBottom: '0.75rem' }}>
+                    Demo Email Alerts Active: Notifications for VM ON, OFF, and Deallocate are sent to <strong>utkarshv12.01@gmail.com</strong>.
+                  </div>
+                )}
 
                 {deallocateMsg && (
                   <div style={{
@@ -778,15 +848,29 @@ const VirtualMachines = () => {
                   </div>
                 )}
 
-                <button
-                  className="btn btn-primary"
-                  onClick={() => handleExecuteStart(selectedVm)}
-                  disabled={starting}
-                  style={{ width: '100%', gap: '0.5rem', fontSize: '0.8125rem', backgroundColor: 'var(--status-success)', borderColor: 'var(--status-success)' }}
-                >
-                  <Play size={16} className={starting ? 'spinner' : ''} style={starting ? { animation: 'spin 1s linear infinite' } : {}} />
-                  <span>{starting ? 'Powering ON Live on Azure...' : 'Start VM Live Now'}</span>
-                </button>
+                <div style={{ display: 'grid', gap: '0.625rem' }}>
+                  <button
+                    className="btn btn-primary"
+                    onClick={() => handleExecuteStart(selectedVm)}
+                    disabled={starting || deallocating}
+                    style={{ width: '100%', gap: '0.5rem', fontSize: '0.8125rem', backgroundColor: 'var(--status-success)', borderColor: 'var(--status-success)' }}
+                  >
+                    <Play size={16} className={starting ? 'spinner' : ''} style={starting ? { animation: 'spin 1s linear infinite' } : {}} />
+                    <span>{starting ? 'Powering ON Live on Azure...' : 'Start VM Live Now'}</span>
+                  </button>
+
+                  {isDemoAccount && (selectedVm?.status || '').toLowerCase().includes('stopped') && (
+                    <button
+                      className="btn btn-primary"
+                      onClick={() => handleExecuteShutdown(selectedVm)}
+                      disabled={deallocating || starting}
+                      style={{ width: '100%', gap: '0.5rem', fontSize: '0.8125rem', backgroundColor: 'var(--status-error)', borderColor: 'var(--status-error)' }}
+                    >
+                      <Power size={16} className={deallocating ? 'spinner' : ''} style={deallocating ? { animation: 'spin 1s linear infinite' } : {}} />
+                      <span>{deallocating ? 'Deallocating Live on Azure...' : 'Deallocate VM Live Now'}</span>
+                    </button>
+                  )}
+                </div>
               </div>
             ) : (
               <div className="card" style={{ padding: '1.25rem' }}>
@@ -800,6 +884,12 @@ const VirtualMachines = () => {
                   <span className="badge badge-info">Live Action</span>
                 </div>
 
+                {isDemoAccount && (
+                  <div style={{ fontSize: '0.75rem', color: 'var(--accent-primary)', marginBottom: '0.75rem' }}>
+                    Demo Email Alerts Active: Notifications for VM ON, OFF, and Deallocate are sent to <strong>utkarshv12.01@gmail.com</strong>.
+                  </div>
+                )}
+
                 {deallocateMsg && (
                   <div style={{
                     padding: '0.5rem 0.75rem',
@@ -813,15 +903,29 @@ const VirtualMachines = () => {
                   </div>
                 )}
 
-                <button
-                  className="btn btn-primary"
-                  onClick={() => handleExecuteShutdown(selectedVm)}
-                  disabled={deallocating}
-                  style={{ width: '100%', gap: '0.5rem', fontSize: '0.8125rem', backgroundColor: 'var(--status-error)', borderColor: 'var(--status-error)' }}
-                >
-                  <Power size={16} className={deallocating ? 'spinner' : ''} style={deallocating ? { animation: 'spin 1s linear infinite' } : {}} />
-                  <span>{deallocating ? 'Deallocating Live on Azure...' : 'Deallocate VM Live Now'}</span>
-                </button>
+                <div style={{ display: 'grid', gap: '0.625rem' }}>
+                  {isDemoAccount && (
+                    <button
+                      className="btn btn-secondary"
+                      onClick={() => handleExecuteStop(selectedVm)}
+                      disabled={stopping || deallocating}
+                      style={{ width: '100%', gap: '0.5rem', fontSize: '0.8125rem', borderColor: 'var(--status-warning)', color: 'var(--status-warning)' }}
+                    >
+                      <Pause size={16} className={stopping ? 'spinner' : ''} style={stopping ? { animation: 'spin 1s linear infinite' } : {}} />
+                      <span>{stopping ? 'Powering OFF VM...' : 'Power Off (Stop) VM'}</span>
+                    </button>
+                  )}
+
+                  <button
+                    className="btn btn-primary"
+                    onClick={() => handleExecuteShutdown(selectedVm)}
+                    disabled={deallocating || stopping}
+                    style={{ width: '100%', gap: '0.5rem', fontSize: '0.8125rem', backgroundColor: 'var(--status-error)', borderColor: 'var(--status-error)' }}
+                  >
+                    <Power size={16} className={deallocating ? 'spinner' : ''} style={deallocating ? { animation: 'spin 1s linear infinite' } : {}} />
+                    <span>{deallocating ? 'Deallocating Live on Azure...' : 'Deallocate VM Live Now'}</span>
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -890,6 +994,38 @@ const VirtualMachines = () => {
             </button>
             <button className="btn btn-primary" onClick={executeBulkStart} disabled={bulkProcessing}>
               {bulkProcessing ? 'Starting...' : 'Confirm Bulk Start'}
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
+
+    {/* Bulk Power Off Modal (Demo only) */}
+    {showBulkStopModal && (
+      <div style={{
+        position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+        backgroundColor: 'rgba(0,0,0,0.65)', backdropFilter: 'blur(4px)',
+        display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '1rem'
+      }}>
+        <div className="card" style={{ maxWidth: '480px', width: '100%', margin: 0 }}>
+          <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <Pause size={20} style={{ color: 'var(--status-warning)' }} />
+              <span className="card-title">Confirm Bulk Power Off</span>
+            </div>
+            <button className="btn btn-secondary" onClick={() => setShowBulkStopModal(false)} style={{ padding: '0.25rem', border: 'none' }}>
+              <X size={16} />
+            </button>
+          </div>
+          <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', marginBottom: '1.25rem' }}>
+            Power OFF <strong>{selectedVmKeys.length}</strong> selected virtual machine(s)? Production workloads remain protected.
+          </p>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
+            <button className="btn btn-secondary" onClick={() => setShowBulkStopModal(false)} disabled={bulkProcessing}>
+              Cancel
+            </button>
+            <button className="btn btn-primary" onClick={executeBulkStop} disabled={bulkProcessing} style={{ backgroundColor: 'var(--status-warning)', borderColor: 'var(--status-warning)' }}>
+              {bulkProcessing ? 'Powering Off...' : 'Confirm Bulk Power Off'}
             </button>
           </div>
         </div>

@@ -191,7 +191,8 @@ router.post('/login', async (req, res) => {
         name: 'CloudPulse User',
         email: 'user@cloudpulse.app',
         role: 'ADMIN',
-        status: 'ACTIVE'
+        status: 'ACTIVE',
+        isDemo: true
       };
       const accessToken = jwt.sign({ sub: demoUser.id, role: demoUser.role, demo: true }, getJwtSecret(), { expiresIn: process.env.JWT_EXPIRES_IN || '15m' });
       const refreshToken = jwt.sign({ sub: demoUser.id, jti: `demo-${crypto.randomBytes(12).toString('hex')}`, demo: true }, getJwtRefreshSecret(), { expiresIn: process.env.JWT_REFRESH_EXPIRES_IN || '7d' });
@@ -291,7 +292,8 @@ router.post('/refresh', async (req, res) => {
         name: 'CloudPulse User',
         email: 'user@cloudpulse.app',
         role: 'ADMIN',
-        status: 'ACTIVE'
+        status: 'ACTIVE',
+        isDemo: true
       };
       const newAccessToken = jwt.sign({ sub: demoUser.id, role: demoUser.role, demo: true }, getJwtSecret(), { expiresIn: process.env.JWT_EXPIRES_IN || '15m' });
       const newRefreshToken = jwt.sign({ sub: demoUser.id, jti: `demo-${crypto.randomBytes(12).toString('hex')}`, demo: true }, refreshSecret, { expiresIn: process.env.JWT_REFRESH_EXPIRES_IN || '7d' });

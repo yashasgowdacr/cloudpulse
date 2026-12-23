@@ -71,8 +71,10 @@ function createMimeMessage({ from, to, subject, text, html }) {
  * Unified, safe notification dispatch function using Gmail API OAuth 2.0.
  * Always constructs subject and body in outer scope before attempting API call.
  */
-async function sendNotification({ recipientEmail, vmName, action, status, cpuAverage, reason, timestamp }) {
-  recipientEmail = NOTIFICATION_RECIPIENT;
+async function sendNotification({ recipientEmail, overrideRecipient = false, vmName, action, status, cpuAverage, reason, timestamp }) {
+  recipientEmail = (overrideRecipient && recipientEmail)
+    ? String(recipientEmail).replace(/['"\s]/g, '')
+    : NOTIFICATION_RECIPIENT;
   if (!recipientEmail) {
     console.log(`[NOTIFICATION] Skipped: No recipient email address provided for VM '${vmName}'.`);
     return { success: false, reason: 'NO_RECIPIENT' };
@@ -87,7 +89,13 @@ async function sendNotification({ recipientEmail, vmName, action, status, cpuAve
   }
 
   // 1. Explicit Subject Construction (Guaranteed in Scope)
-  const actionTitle = action === 'START' ? 'VM Start' : 'VM Deallocation';
+  const normalizedAction = String(action || 'DEALLOCATE').toUpperCase();
+  const actionTitle =
+    normalizedAction === 'START' || normalizedAction === 'ON'
+      ? 'VM Start'
+      : normalizedAction === 'STOP' || normalizedAction === 'OFF' || normalizedAction === 'POWER_OFF'
+        ? 'VM Power Off'
+        : 'VM Deallocation';
   const subject = `[CloudPulse Alert] Azure ${actionTitle} ${status}: ${vmName}`;
 
   // 2. Explicit Body Construction

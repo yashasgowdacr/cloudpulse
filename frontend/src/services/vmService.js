@@ -65,8 +65,23 @@ export const vmService = {
     return response.data;
   },
 
+  async stopVm(resourceGroup, vmName, connectionId) {
+    const params = connectionId ? { connectionId } : {};
+    const response = await api.post(
+      `/azure/vms/${encodeURIComponent(resourceGroup)}/${encodeURIComponent(vmName)}/stop`,
+      {},
+      { params }
+    );
+    return response.data;
+  },
+
   async bulkDeallocate(connectionId, vms = []) {
     const response = await api.post('/azure/vms/bulk/deallocate', { connectionId, vms });
+    return response.data;
+  },
+
+  async bulkStop(connectionId, vms = []) {
+    const response = await api.post('/azure/vms/bulk/stop', { connectionId, vms });
     return response.data;
   },
 
