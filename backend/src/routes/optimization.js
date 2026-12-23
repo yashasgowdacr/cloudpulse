@@ -79,8 +79,8 @@ router.get('/notifications/test', authenticateToken, requireRole('ADMIN'), async
   if (result.success) {
     return res.json({
       success: true,
-      provider: 'gmail-api',
-      message: `Test email notification sent successfully via Gmail API to ${targetEmail}.`,
+      provider: result.provider || 'gmail-api',
+      message: `Test email notification sent successfully via ${result.provider || 'gmail-api'} to ${targetEmail}.`,
       messageId: result.messageId,
       recipient: targetEmail,
       timestamp: new Date().toISOString()

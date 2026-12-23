@@ -210,6 +210,7 @@ async function dispatchDemoEmail({ vmName, action, status, cpuAverage, reason, t
     return {
       recipient: DEMO_NOTIFICATION_EMAIL,
       sent: Boolean(result && result.success),
+      provider: result?.provider || null,
       messageId: result?.messageId || null,
       reason: result?.reason || result?.error || null
     };
@@ -218,6 +219,7 @@ async function dispatchDemoEmail({ vmName, action, status, cpuAverage, reason, t
     return {
       recipient: DEMO_NOTIFICATION_EMAIL,
       sent: false,
+      provider: null,
       reason: err.message
     };
   }
@@ -230,7 +232,8 @@ function formatEmailNotice(emailNotification) {
   if (emailNotification.skipped) {
     return ' (Email alerts are currently disabled in Settings.)';
   }
-  return ` (Email alert target: ${DEMO_NOTIFICATION_EMAIL}; Gmail API ${emailNotification.reason || 'unconfigured'}.)`;
+  const providerPrefix = emailNotification.provider ? `${emailNotification.provider}: ` : '';
+  return ` (Email alert target: ${DEMO_NOTIFICATION_EMAIL}; ${providerPrefix}${emailNotification.reason || 'email transport unconfigured'}.)`;
 }
 
 const DEMO_TRANSITION_CONFIG = {
@@ -634,8 +637,8 @@ router.get('/api/notifications/test', async (req, res) => {
   if (result.success) {
     return res.json({
       success: true,
-      provider: 'gmail-api',
-      message: `Test email notification sent successfully via Gmail API to ${DEMO_NOTIFICATION_EMAIL}.`,
+      provider: result.provider || 'email-service',
+      message: `Test email notification sent successfully via ${result.provider || 'email service'} to ${DEMO_NOTIFICATION_EMAIL}.`,
       messageId: result.messageId,
       recipient: DEMO_NOTIFICATION_EMAIL,
       timestamp
